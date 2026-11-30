@@ -1,6 +1,6 @@
 {
-  "name": "Evermarch Beta",
-  "short_name": "Evermarch",
+  "name": "Paradale: Dark March Beta",
+  "short_name": "Paradale",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

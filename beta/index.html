@@ -7,18 +7,39 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Evermarch">
+  <meta name="apple-mobile-web-app-title" content="Paradale: Dark March">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
   <script>
-    // v30: placeholder wordmark / game title. Change it HERE only; menu, tab title, credits and save prompts read it.
-    window.RB_TITLE = 'Evermarch';
-    document.addEventListener('DOMContentLoaded', () => { document.title = document.title.replace('Royal Blight', window.RB_TITLE); const h = document.getElementById('menu-title'); if (h) h.textContent = window.RB_TITLE; });
+    // v39.26: player-facing title. Change it HERE only; menu, tab title, credits and save prompts read it.
+    // Save keys stay royalBlight.* / RB1. so existing saves still load.
+    window.RB_TITLE = 'Paradale: Dark March';
+    window.XflexPass = {
+      clientId: 'paradale',
+      issuer: 'https://xflex-auth-test.xstreamflex.workers.dev',
+      paid: false,
+      user: null,
+      isBeta: function () { try { return /\/beta(\/|$)/.test(location.pathname); } catch (e) { return false; } },
+      isFull: function () {
+        if (this.paid) return true;
+        if (!this.isBeta()) return false;
+        try {
+          const q = new URLSearchParams(location.search);
+          if (q.get('full') === '1') { sessionStorage.setItem('paradale.full', '1'); }
+          if (q.get('full') === '0') { sessionStorage.removeItem('paradale.full'); return false; }
+          return sessionStorage.getItem('paradale.full') === '1';
+        } catch (e) { return /[?&]full=1(?:&|$)/.test(location.search); }
+      }
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+      document.title = document.title.replace('Royal Blight', window.RB_TITLE).replace('Evermarch', window.RB_TITLE);
+      const h = document.getElementById('menu-title'); if (h) h.textContent = window.RB_TITLE;
+    });
   </script>
   <script>if (window.Capacitor) document.write('<script src="capacitor-shim.js"><\/script>');</script><!-- Android app only; no-op on web -->
-  <title>Evermarch BETA v39.25</title>
+  <title>Paradale: Dark March BETA v39.26</title>
   <!-- Tailwind CSS CDN -->
   <script src="assets/tailwind.js"></script>
   <!-- Google Fonts: Fredoka for chunky mobile strategy UI, Inter for crisp stats -->
@@ -321,9 +342,13 @@
     <!-- START MENU -->
     <div id="modal-menu" class="absolute inset-0 z-50 bg-black/80 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center">
       <img id="menu-logo" src="assets/logo_crest.webp" alt="" class="w-24 h-24 mb-1 drop-shadow-[0_6px_14px_rgba(0,0,0,0.7)]" style="animation:rblogo 3s ease-in-out infinite">
-      <h1 id="menu-title" class="text-4xl font-black uppercase tracking-wider leading-none" style="color:#fbbf24;-webkit-text-stroke:1.5px #451a03;text-shadow:0 3px 0 #92400e,0 6px 12px #000c;font-family:inherit">Evermarch</h1>
+      <h1 id="menu-title" class="text-3xl font-black uppercase tracking-wide leading-tight" style="color:#fbbf24;-webkit-text-stroke:1.5px #451a03;text-shadow:0 3px 0 #92400e,0 6px 12px #000c;font-family:inherit">Paradale: Dark March</h1>
       <style>@keyframes rblogo{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-4px) rotate(2deg)}}</style>
-      <p class="text-slate-300 text-xs mb-6">King vs Necromancer &middot; Tug of War &middot; <span class="text-amber-300 font-black">BETA v39.25</span></p>
+      <p class="text-slate-300 text-xs mb-2">King vs Necromancer &middot; Tug of War &middot; <span class="text-amber-300 font-black">BETA v39.26</span></p>
+      <div id="xflex-account" class="w-full max-w-xs mb-4 text-center">
+        <div id="xflex-tier" class="text-[10px] font-black uppercase tracking-wider text-slate-400 mb-1">Free version</div>
+        <div id="xflex-login-slot" class="flex flex-col items-center gap-1"></div>
+      </div>
       <div class="w-full max-w-xs bg-slate-800/90 rounded-xl p-4 border border-slate-700 mb-4">
         <div class="text-xs font-black text-slate-200 uppercase tracking-wider mb-2">Play vs Computer</div>
         <div class="grid grid-cols-3 gap-2">
@@ -1379,8 +1404,17 @@
       // 1. Passive Gold Accumulation
       const esc = escalated() ? 1.5 : 1;                     // escalation: +50% passive income
       const mulOf = t => { const c = state.mode === 'cpu' || state.aiTeams ? aiCfgOf(t) : null; return c ? c.income : 1; };
-      const gb = BASE_PASSIVE_INCOME * dt * esc * mulOf('blue');
-      const gr = BASE_PASSIVE_INCOME * dt * esc * mulOf('red');
+      const sugarOf = t => {   // v39.26 sugar rush: skirmish only, light dynamic difficulty
+        if (!(state.mode === 'cpu' && !(window.Story && Story.active) && state.aiTeam === t && state.cores)) return 1;
+        const n = tm => state.units.filter(u => !u.dead && u.team === tm && u.type !== 'worker' && !u.story).length;
+        const p = state.aiTeam === 'red' ? 'blue' : 'red';
+        const lead = ((n(p) + 2) / (n(t) + 2)) * ((state.cores[p].hp / state.cores[p].maxHp + 0.2) / (state.cores[t].hp / state.cores[t].maxHp + 0.2));
+        if (lead > 2.2) return 1.12;
+        if (lead < 0.45) return 0.88;
+        return 1;
+      };
+      const gb = BASE_PASSIVE_INCOME * dt * esc * mulOf('blue') * sugarOf('blue');
+      const gr = BASE_PASSIVE_INCOME * dt * esc * mulOf('red') * sugarOf('red');
       state.blueGold += gb; state.redGold += gr; addScore('blue', gb); addScore('red', gr);
       statsTick(dt);
 
@@ -1684,7 +1718,7 @@
     }
     function priestHeal(u) {             // v17 Priest: heal the most-injured ally in range instead of attacking
       let best = null, miss = 8;
-      state.units.forEach(a => { if (!a.dead && a.team === u.team && a.type !== 'worker' && a !== u) {
+      state.units.forEach(a => { if (!a.dead && a.team === u.team && a.type !== 'worker' && a.type !== 'totem' && a.type !== 'spire' && !a.noHeal && a !== u) {
         const m = a.maxHp - a.hp; if (m > miss && Math.hypot(a.x - u.x, a.y - u.y) <= u.range) { miss = m; best = a; } } });
       if (!best) return false;
       const h = Math.min(u.heal, best.maxHp - best.hp);
@@ -1724,6 +1758,16 @@
         const enemyCore = (u.team === 'blue') ? state.cores.red : state.cores.blue;
         if (Math.hypot(enemyCore.x - u.x, enemyCore.y - u.y) <= u.range + 35) {
           target = enemyCore;
+        }
+      }
+      // v39.26: Act 4/5 totems (and exposed spires) must be destroyed to win. Units used to lock onto the
+      // shielded nexus and never walk back to totems just out of melee aggro, so the fight got stuck.
+      if (window.Story && Story.active && Story.bonusTargets) {
+        const must = Story.bonusTargets(u.team);
+        if (must.length) {
+          let best = null, bd = 1e9;
+          must.forEach(t => { const d = Math.hypot(t.x - u.x, t.y - u.y); if (d < bd) { bd = d; best = t; } });
+          if (best) target = best;
         }
       }
 
@@ -2361,7 +2405,7 @@
             state.units.forEach(u => {
               if (u.dead || u.type === 'worker' || Math.hypot(u.x - p.x, u.y - p.y) > hr) return;
               if (u.team !== p.team) dealDamage(u, u === p.target ? p.damage : Math.round(p.damage * 0.6), p.src, p.damageType);
-              else if (u.hp < u.maxHp) {
+              else if (u.hp < u.maxHp && u.type !== 'totem' && u.type !== 'spire' && !u.noHeal) {
                 const h = Math.min(Math.round(heal * (u.type === 'brute' ? SYN.priestBrute : 1)), u.maxHp - u.hp); u.hp += h;
                 if (p.src) p.src.dmgDealt = (p.src.dmgDealt || 0) + h; if (window.dmgHook && p.src) window.dmgHook(p.src, h, u);
                 state.particles.push({ type: 'plus', x: u.x + (Math.random() - 0.5) * 10, y: u.y - 10, vx: 0, vy: -38, life: 0.7, maxLife: 0.7 });
@@ -4357,13 +4401,19 @@
         state.leaders = { [mine]: myLeader, [foe]: DEFAULT_LEADER[foe] };
         state.map = SETTINGS.map || 'arena';
         if (mode === 'cpu') { state.loadout[foe] = aiPickLoadout(state.difficulty, myLo); { const fp = (SETTINGS.foeLeader || {})[foe]; state.leaders[foe] = fp && fp !== 'random' && skirmLeaders(foe).includes(fp) ? fp : aiPickLeader(foe); } }
+        if (mode === 'cpu' && !opts.mission && window.XflexPass && !XflexPass.isFull()) {
+          state.difficulty = 'normal';
+          state.map = 'arena';
+          state.leaders = { blue: 'rufus', red: 'necro' };
+          state.loadout = { blue: Object.assign({}, DEFAULT_LOADOUT), red: aiPickLoadout('normal', DEFAULT_LOADOUT) };
+        }
         if (opts.setup) { const S = opts.setup; if (S.loadout) state.loadout = S.loadout; if (S.leaders) state.leaders = S.leaders; if (S.map) state.map = S.map; }
         if (mode === 'host' && state.peerSetup) { state.loadout[foe] = Object.assign({}, DEFAULT_LOADOUT, state.peerSetup.loadout || {}); state.leaders[foe] = (state.peerSetup.leader || {})[foe] || DEFAULT_LEADER[foe]; }
         armyStartFix();   // v39.9
         if (!opts.mission) { window.__armyLog = ['blue', 'red'].map(t => ({ team: t, leader: state.leaders[t], army: armyKey(t), pawn: armyTune(armyKey(t), 'pawn', false), archer: armyTune(armyKey(t), 'archer', true), pawnCount: armyOpt(t, 'pawnCount', 4) })); console.log('[army]', JSON.stringify(window.__armyLog.map(a => [a.team, a.leader, a.army, a.pawn.hp, a.pawn.moveSpeed, a.archer.moveSpeed, a.pawn.spawnTime, a.pawnCount]))); }   // v39.16
         bgCache = null; mapBgKey();
       }
-      if (mode === 'cpu' && !opts.mission && SETTINGS.kingPowers && KING_POWERS[SETTINGS.kpPick || 'decree']) setKingPowers({ blue: SETTINGS.kpPick || 'decree', red: SETTINGS.kpPick || 'decree' });   // v31 mirror
+      if (mode === 'cpu' && !opts.mission && !(window.XflexPass && !XflexPass.isFull()) && SETTINGS.kingPowers && KING_POWERS[SETTINGS.kpPick || 'decree']) setKingPowers({ blue: SETTINGS.kpPick || 'decree', red: SETTINGS.kpPick || 'decree' });   // v31 mirror
       if (mode === 'guest') { state.units = []; state.projectiles = []; }
       state.paused = false;
       state.started = true;
@@ -4430,19 +4480,33 @@
         return btn((lo.hero || 'default') === k, `data-slot="hero" data-var="${k}"`, `<img src="assets/${ht}_${army}.png" alt="" class="h-8 w-8 mx-auto object-contain">${nm}<div class="font-bold text-[8px] opacity-80 normal-case">${k === 'default' ? 'Starter' : k[0].toUpperCase() + k.slice(1)} \u00B7 ${ds}</div>`); }).join(''), 4);
       h += sec('Map <span class="normal-case font-bold text-slate-400">(vs Friend: host picks)</span>', Object.entries(MAPS).map(([k, m]) => btn((SETTINGS.map || 'arena') === k, `data-map="${k}"`, m.name)).join(''), 2);
       const body = document.getElementById('lo-body'); body.innerHTML = h;
-      body.querySelectorAll('[data-leader]').forEach(b => b.onclick = () => { const [t, k] = b.dataset.leader.split(':'); SETTINGS.army = t; SETTINGS.leader[t] = k; saveSettings(); renderLoadout(); });
-      body.querySelectorAll('[data-foe]').forEach(b => b.onclick = () => { SETTINGS.foeLeader[foe] = b.dataset.foe; saveSettings(); renderLoadout(); });
-      body.querySelectorAll('[data-kpo]').forEach(b => b.onclick = () => { SETTINGS.kingPowers = b.dataset.kpo !== 'off'; if (SETTINGS.kingPowers) SETTINGS.kpPick = b.dataset.kpo; saveSettings(); renderLoadout(); });
-      body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { SETTINGS.loadout = Object.assign({}, lo, { [b.dataset.slot]: b.dataset.var }); saveSettings(); renderLoadout(); });
-      body.querySelectorAll('[data-map]').forEach(b => b.onclick = () => { SETTINGS.map = b.dataset.map; saveSettings(); renderLoadout(); });
+      const freeSkirm = !!(window.XflexPass && !XflexPass.isFull());
+      const needFull = why => { if (window.promptFullVersion) promptFullVersion(why || 'The free skirmish is the Royal Arena, default armies, and Normal difficulty.'); };
+      body.querySelectorAll('[data-leader]').forEach(b => b.onclick = () => { const [t, k] = b.dataset.leader.split(':'); if (freeSkirm && !(t === 'blue' && k === 'rufus')) return needFull(); SETTINGS.army = t; SETTINGS.leader[t] = k; saveSettings(); renderLoadout(); });
+      body.querySelectorAll('[data-foe]').forEach(b => b.onclick = () => { if (freeSkirm && b.dataset.foe !== 'necro') return needFull(); SETTINGS.foeLeader[foe] = b.dataset.foe; saveSettings(); renderLoadout(); });
+      body.querySelectorAll('[data-kpo]').forEach(b => b.onclick = () => { if (freeSkirm && b.dataset.kpo !== 'off') return needFull(); SETTINGS.kingPowers = b.dataset.kpo !== 'off'; if (SETTINGS.kingPowers) SETTINGS.kpPick = b.dataset.kpo; saveSettings(); renderLoadout(); });
+      body.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { if (freeSkirm && b.dataset.var !== (DEFAULT_LOADOUT[b.dataset.slot] || 'default')) return needFull(); SETTINGS.loadout = Object.assign({}, lo, { [b.dataset.slot]: b.dataset.var }); saveSettings(); renderLoadout(); });
+      body.querySelectorAll('[data-map]').forEach(b => b.onclick = () => { if (freeSkirm && b.dataset.map !== 'arena') return needFull(); SETTINGS.map = b.dataset.map; saveSettings(); renderLoadout(); });
+      if (freeSkirm) {
+        const note = document.createElement('p');
+        note.className = 'text-[10px] text-amber-200 text-center mt-2';
+        note.textContent = 'Free skirmish: Royal Arena, Rufus vs the Necromancer, Normal. Get the full version for more maps, armies and difficulties.';
+        body.appendChild(note);
+      }
     }
     document.getElementById('lo-back').addEventListener('click', () => document.getElementById('modal-loadout').classList.add('hidden'));
     document.getElementById('lo-go').addEventListener('click', () => {
       document.getElementById('modal-loadout').classList.add('hidden');
-      if (loPending) startGame(loPending);
+      if (loPending) startGame((window.XflexPass && !XflexPass.isFull()) ? 'normal' : loPending);
     });
-    document.getElementById('btn-loadout').addEventListener('click', () => openLoadout(null));
-    document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', () => openLoadout(b.dataset.diff)));
+    document.getElementById('btn-loadout').addEventListener('click', () => openLoadout((window.XflexPass && !XflexPass.isFull()) ? 'normal' : null));
+    document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', () => {
+      if (window.XflexPass && !XflexPass.isFull() && b.dataset.diff !== 'normal') {
+        if (window.promptFullVersion) promptFullVersion('The free skirmish is Normal difficulty, on the Royal Arena, with the default armies.');
+        return;
+      }
+      openLoadout(b.dataset.diff);
+    }));
     document.querySelectorAll('.army-btn').forEach(b => b.addEventListener('click', () => { SETTINGS.army = b.dataset.army; saveSettings(); }));
     document.querySelectorAll('.mode-btn').forEach(b => b.addEventListener('click', () => { SETTINGS.matchMode = b.dataset.mode; saveSettings(); }));
     document.querySelectorAll('.len-btn').forEach(b => b.addEventListener('click', () => { SETTINGS.minutes = +b.dataset.min; saveSettings(); }));
@@ -4487,7 +4551,7 @@
         html = html.replace('<meta charset="UTF-8">', () => '<meta charset="UTF-8">\n<script>window.__INLINE_ASSETS=' + JSON.stringify(inline) + ';<\/script>');
         const a = document.createElement('a');
         a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-        a.download = 'evermarch.html';
+        a.download = 'paradale.html';
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 10000);
       } catch (e) {
@@ -4582,6 +4646,7 @@
   <script src="assets/lib/jsQR.js"></script>
   <script src="assets/lib/peerjs.min.js"></script>
   <script src="mp.js"></script>
+  <script src="https://xflex-auth-test.xstreamflex.workers.dev/xflex-login.js"></script>
   <script src="story.js"></script>
   <script src="reclaim.js"></script>
   <script src="music.js"></script>
@@ -4589,7 +4654,76 @@
   <script>
     // v24.1 update flow: network-first SW, update checks on load/focus, version.json poll, one guarded reload.
     window.DEV_TOOLS = true;   // v39.25 tester panel in Options. deploy_beta.sh keeps this true. Set false for a release build.
-    window.APP_VERSION = 'v39.25';
+    window.APP_VERSION = 'v39.26';
+    window.promptFullVersion = function (why) {
+      let m = document.getElementById('modal-xflex-full');
+      if (!m) {
+        m = document.createElement('div');
+        m.id = 'modal-xflex-full';
+        m.className = 'absolute inset-0 z-[80] bg-black/85 backdrop-blur-md flex flex-col items-center justify-center p-6 text-center';
+        m.innerHTML = '<div class="w-full max-w-xs bg-slate-900/95 border border-amber-700/60 rounded-2xl p-4">'
+          + '<h3 class="text-lg font-black text-amber-300 uppercase mb-2">Get the full version</h3>'
+          + '<p id="xflex-full-why" class="text-slate-200 text-sm mb-2"></p>'
+          + '<p class="text-slate-400 text-[11px] mb-3">The free version includes the prologue through the end of Act 2, a basic skirmish, and no multiplayer. Sign in with Xstream Flex after you unlock the full game.</p>'
+          + '<button id="xflex-full-login" class="w-full py-3 rounded-xl bg-amber-500 text-slate-950 font-black text-xs uppercase mb-2">Sign in with Xstream Flex</button>'
+          + '<button id="xflex-full-close" class="w-full py-3 rounded-xl bg-slate-700 text-slate-100 font-black text-xs uppercase">Not now</button></div>';
+        (document.getElementById('game-app') || document.body).appendChild(m);
+        m.querySelector('#xflex-full-close').onclick = () => m.classList.add('hidden');
+        m.querySelector('#xflex-full-login').onclick = () => { if (window.XflexAuth) XflexAuth.login(); };
+      }
+      m.querySelector('#xflex-full-why').textContent = why || 'That part is in the full version of Paradale: Dark March.';
+      const lb = m.querySelector('#xflex-full-login');
+      if (lb) lb.style.display = (window.XflexAuth && !(window.XflexPass && XflexPass.user)) ? '' : 'none';
+      m.classList.remove('hidden');
+    };
+    window.refreshXflexUI = function () {
+      const full = !!(window.XflexPass && XflexPass.isFull());
+      const tier = document.getElementById('xflex-tier');
+      if (tier) { tier.textContent = full ? 'Full version' : 'Free version'; tier.className = 'text-[10px] font-black uppercase tracking-wider mb-1 ' + (full ? 'text-amber-300' : 'text-slate-400'); }
+      const slot = document.getElementById('xflex-login-slot');
+      if (slot) {
+        const u = window.XflexPass && XflexPass.user;
+        if (u) {
+          const name = u.name || u.email || 'Signed in';
+          slot.innerHTML = '<p class="text-[10px] text-slate-300">' + name.replace(/[<>&]/g, '') + '</p>'
+            + '<button id="xflex-logout" class="text-[10px] font-black uppercase text-slate-400 underline">Sign out</button>';
+          const out = document.getElementById('xflex-logout');
+          if (out) out.onclick = () => { if (window.XflexAuth) XflexAuth.logout(); };
+        } else {
+          slot.innerHTML = '';
+          if (window.XflexAuth && XflexAuth.renderButton) XflexAuth.renderButton(slot);
+        }
+      }
+      document.querySelectorAll('.diff-btn').forEach(b => {
+        const lock = !full && b.dataset.diff !== 'normal';
+        b.classList.toggle('opacity-50', lock);
+        b.title = lock ? 'Full version' : '';
+      });
+      const fr = document.getElementById('btn-friend');
+      if (fr) {
+        if (!full) {
+          fr.classList.add('opacity-80');
+          fr.innerHTML = '\u{1F512} Multiplayer <span class="normal-case font-bold text-[10px]">(full version)</span>';
+        } else {
+          fr.classList.remove('opacity-80');
+          fr.innerHTML = '\u{1F465} Multiplayer <span class="normal-case font-bold text-[10px]">(2 phones)</span>';
+        }
+      }
+    };
+    (function initXflex() {
+      if (!window.XflexAuth || !window.XflexPass) { if (window.refreshXflexUI) refreshXflexUI(); return; }
+      XflexAuth.init({
+        issuer: XflexPass.issuer,
+        clientId: 'paradale',
+        buttonText: 'Sign in with Xstream Flex',
+        onReady: function (user) {
+          XflexPass.user = user || null;
+          XflexPass.paid = !!(user && XflexAuth.hasPaid('paradale'));
+          if (window.refreshXflexUI) refreshXflexUI();
+        },
+        onError: function (e) { console.warn('XflexAuth', e); if (window.refreshXflexUI) refreshXflexUI(); }
+      });
+    })();
     (function () {
       const busy = () => { try { return !!(state.started && !state.gameOver); } catch (e) { return false; } };
       let shown = false;

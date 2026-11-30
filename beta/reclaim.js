@@ -173,6 +173,11 @@
   RC.open = function () { close(); if (window.Story && Story.openMap) Story.openMap(); };
   const MAP_POS = { 1: [76, 64], 2: [68, 44], 3: [90, 36], 4: [92, 72], 5: [8, 36], 6: [28, 34], 7: [10, 66], 8: [34, 9], 9: [68, 9], 10: [70, 24] }, CAMP_POS = [72, 80];
   RC.mapNodes = function () {
+    if (window.XflexPass && !XflexPass.isFull()) {
+      return `<button data-rcfull class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center" style="left:72%;top:80%;z-index:2">
+        <div class="rounded-lg flex items-center justify-center text-base" style="width:30px;height:30px;background:#0f172acc;border:2px solid #64748b">\u{1F512}</div>
+        <div class="mt-0.5 px-1 rounded bg-black/70 text-[8px] font-black text-amber-200 leading-tight">Reclamation \u2014 full version</div></button>`;
+    }
     const on = unlocked(), all = ACT_FORTS(1).every(cleared), shown = FIDS.filter(n => (FORTS[n].act || 1) === 1 || actOpen(FORTS[n].act));
     const fort = n => { const f = FORTS[n], ok = on && fortOpen(n), done = cleared(n), flag = 'units/' + (FORTS[n].foe || 'pirate') + '_deckhand_front.webp';
       const ring = all ? '#fbbf24' : done ? '#3b82f6' : ok ? '#e11d48' : '#64748b';
@@ -185,6 +190,7 @@
       <div class="mt-0.5 px-1 rounded bg-black/70 text-[8px] font-black text-amber-200 leading-tight">${on ? 'Camp ' + ['grain', 'wood', 'metal', 'gold'].map(k => RES_ICON[k].replace('1.25em', '0.9em').replace('1.25em', '0.9em') + (have(k) || 0)).join('') : 'Reclamation \u{1F512} M07'}</div></button>`;
   };
   RC.bindMap = function (map) {
+    const full = map.querySelector('[data-rcfull]'); if (full) full.onclick = e => { e.stopPropagation(); if (window.promptFullVersion) promptFullVersion('Reclamation is in the full version of Paradale: Dark March.'); };
     map.querySelectorAll('[data-rcfort]').forEach(b => b.onclick = e => { e.stopPropagation(); scout(+b.dataset.rcfort); });
     const c = map.querySelector('[data-rccamp]'); if (c) c.onclick = e => { e.stopPropagation(); camp(RC.open); };
   };

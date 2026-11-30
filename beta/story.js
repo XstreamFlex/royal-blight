@@ -57,7 +57,7 @@
   function exportSave() { return 'RB1.' + btoa(unescape(encodeURIComponent(JSON.stringify(SAVE)))); }
   function importSave(str) {
     try {
-      str = String(str || '').trim(); if (!str.startsWith('RB1.')) throw new Error('not an Evermarch save');
+      str = String(str || '').trim(); if (!str.startsWith('RB1.')) throw new Error('not a ' + (window.RB_TITLE || 'Paradale: Dark March') + ' save');
       const obj = JSON.parse(decodeURIComponent(escape(atob(str.slice(4)))));
       if (!obj || obj.v > SAVE_V) throw new Error('save from a newer version');
       SAVE = migrate(obj); persist(); return true;
@@ -248,7 +248,8 @@
     return 'M' + P.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L') + ' Z';
   }
   const COLOR = { red: '#dc2626', orange: '#f97316', yellow: '#facc15', lightgreen: '#86efac', green: '#16a34a', blue: '#3b82f6' };
-  function missionOpen(id) { const m = M[id], ms = REGIONS[m.region].missions, i = ms.indexOf(id); if (m.needs && !won(m.needs)) return false; return i <= 0 || won(ms[i - 1]); }
+  function contentLocked(m) { return !!(m && (m.act || 0) >= 3 && window.XflexPass && !XflexPass.isFull()); }
+  function missionOpen(id) { const m = M[id], ms = REGIONS[m.region].missions, i = ms.indexOf(id); if (contentLocked(m)) return false; if (m.needs && !won(m.needs)) return false; return i <= 0 || won(ms[i - 1]); }
   const unlocked = k => SAVE.unlocks.includes(k);
   // v39.1 units the mission's teach list, brief, roster line or briefing dialogue name are locked into its loadout
   const REQ_RX = [[/flame archer/i, 'archer:flame'], [/priest wizard/i, 'wizard:priest'], [/longbow/i, 'archer:long'],
@@ -522,7 +523,7 @@
     if (o.k === 'vip') { st.u = storyUnit({ type: 'vip', team: 'blue', x: LANE_X, y: state.cores.blue.y - 90, hp: o.hp || 500, speed: o.speed || 18, radius: 15, label: o.name }); const sv = S.m && S.m.stage && (S.m.stage.npcs || []).filter(d => d.spawnAs && d.spawnAs.vip && /^npc_/.test(d.sprite)).pop(); if (sv) st.u.npcSprite = sv.sprite; const sl = S.m.stage && (S.m.stage.npcs || []).find(d => d.spawnAs && d.spawnAs.vip && d.sprite === 'npc_supply_sled'); if (sl) st.u.npcSled = sl.sprite; }   // v39.4 Ruphene rides Cut's sled
     if (o.k === 'survive' || o.k === 'deadline') { st.left = o.secs; }
     if (o.k === 'spire') { st.u = storyUnit({ type: 'spire', team: 'red', x: LANE_X + 70, y: state.cores.red.y + 110, hp: Math.round(o.hp * (BOSS_DIFF[SAVE.diff] || 1)), speed: 0, radius: 22 }); st.u.label = o.name; st.u.crystalSpire = true; st.u.untargetable = true; st.healT = 3; }   // v39.13 M21 crystal spire
-    if (o.k === 'totem') { const n = o.n || 3, hp = Math.round((o.hp || 500) * (BOSS_DIFF[SAVE.diff] || 1)); st.totems = []; for (let i = 0; i < n; i++) { const u = storyUnit({ type: 'totem', team: 'red', x: LANE_X + (i - (n - 1) / 2) * 70, y: state.cores.red.y + 140 + (i % 2) * 30, hp, speed: 0, radius: 20, label: (o.name || 'Bone Totem') + ' ' + (i + 1) }); st.totems.push(u); } }   // v39.15 Drevlar bone totems (always attackable)
+    if (o.k === 'totem') { const n = o.n || 3, hp = Math.round((o.hp || 500) * (BOSS_DIFF[SAVE.diff] || 1)); st.totems = []; for (let i = 0; i < n; i++) { const u = storyUnit({ type: 'totem', team: 'red', x: LANE_X + (i - (n - 1) / 2) * 70, y: state.cores.red.y + 200 + (i % 2) * 30, hp, speed: 0, radius: 20, label: (o.name || 'Bone Totem') + ' ' + (i + 1) }); u.noHeal = true; st.totems.push(u); } }   // v39.26: farther in front of the nexus so they can be reached; no ally heal/recharge
   }
   // v34 THREE-BAR BOSS: each health bar is one phase. When a bar empties the boss flees to his fortress (his nexus),
   // untargetable, heals to full and returns with stronger powers. Only the 3rd bar kills him; then his nexus
@@ -959,6 +960,14 @@
     return s;
   }
   S.trackTurretLoss = function (t) { if (S.R && t.team === 'blue') S.R.turretsLost++; };
+  S.bonusTargets = function (team) {   // v39.26 living totems / exposed spires the other team must destroy
+    const out = [];
+    const add = u => { if (u && !u.dead && u.hp > 0 && !u.untargetable && u.team !== team) out.push(u); };
+    if (S.R && S.R.obj) Object.values(S.R.obj).forEach(st => { (st.totems || []).forEach(add); if (st.u && (st.u.type === 'totem' || st.u.type === 'spire')) add(st.u); });
+    if (S.R && S.R.fin && S.R.fin.tot) S.R.fin.tot.forEach(add);
+    return out;
+  };
+  S.contentLocked = contentLocked;
 
   // end of a story match (called from showGameOver). Returns true = story handled the end screen.
   S.onEnd = function (win) {
@@ -1552,7 +1561,7 @@
       <div id="modal-brief" class="hidden absolute inset-0 z-[59] bg-black/90 backdrop-blur-md flex flex-col items-center justify-start overflow-y-auto p-4 text-center"></div>`);
     $('st-back').onclick = () => { $('modal-story').classList.add('hidden'); $('modal-menu').classList.remove('hidden'); };
     $('st-export').onclick = () => { const s = exportSave(); try { navigator.clipboard && navigator.clipboard.writeText(s); } catch (e) {} prompt('Your story save (copied). Keep it somewhere safe:', s); };
-    $('st-import').onclick = () => { const s = prompt('Paste a ' + (window.RB_TITLE || 'Evermarch') + ' save (RB1....):'); if (!s) return; const r = importSave(s); alert(r === true ? 'Save imported!' : 'Could not import: ' + r); S.openMap(); };
+    $('st-import').onclick = () => { const s = prompt('Paste a ' + (window.RB_TITLE || 'Paradale: Dark March') + ' save (RB1....):'); if (!s) return; const r = importSave(s); alert(r === true ? 'Save imported!' : 'Could not import: ' + r); S.openMap(); };
     $('st-shop').onclick = () => openTreasury();
     $('st-cine').onclick = () => S.openCinematics();
     $('st-prologue').onclick = () => S.brief('P0');                     // v34.2: tutorial/prologue always replayable
@@ -1585,9 +1594,12 @@
       const fr = $('btn-friend'); fr.className = 'w-full max-w-xs mb-2 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-black text-sm uppercase tracking-wider shadow-lg active:scale-95'; fr.innerHTML = '\u{1F465} Multiplayer <span class="normal-case font-bold text-[10px]">(2 phones)</span>';
       const st = $('btn-settings'), sum = $('settings-summary'); st.innerHTML = '\u2699\uFE0F Options '; if (sum) st.appendChild(sum);
       st.className = 'w-full max-w-xs mb-2 py-3 rounded-xl bg-slate-600 text-slate-50 font-black text-sm uppercase tracking-wider active:scale-95';
-      const keep = new Set([$('menu-logo'), $('menu-title')]), main = [$('btn-story'), wrap, fr, st];
+      const acc = $('xflex-account');
+      const keep = new Set([$('menu-logo'), $('menu-title'), acc].filter(Boolean)), main = [$('btn-story'), wrap, fr, st];
       [...menu.children].filter(e => !keep.has(e) && !main.includes(e) && e.tagName !== 'STYLE' && e.tagName !== 'P').forEach(e => e.remove());
+      const sub = menu.querySelector('p');
       main.forEach(e => menu.appendChild(e));
+      if (acc) { if (sub && sub.nextSibling) menu.insertBefore(acc, sub.nextSibling); else menu.insertBefore(acc, $('btn-story')); }
       menu.classList.add('overflow-y-auto'); menu.style.justifyContent = 'safe center';
       // Voices + Credits -> Options
       const vc = document.createElement('div'); vc.className = 'w-full max-w-xs grid grid-cols-2 gap-2 mt-3';
@@ -1826,7 +1838,7 @@
         ]}) })
     };
     for (const [k, o] of Object.entries(defs)) { o.id = k; M[k] = o; }
-    REGIONS.southmire.missions = ['M22', 'M23', 'M24']; REGIONS.southmire.soon = false; REGIONS.southmire.count = 3;
+    REGIONS.southmire.missions = ['M22', 'M23', 'M24']; REGIONS.southmire.soon = false; REGIONS.southmire.count = 3; REGIONS.southmire.act = 4;
     REGIONS.southmire.cards = [['map:swamp', '\u{1F480}', 'Southmire swamp']];
     BOSSES.M24 = { name: 'Drevlar', short: 'DREVLAR', art: 'drevlar_boss', portrait: 'mystery', fort: 'the swamp heart' };   // PLACEHOLDER: Drevlar boss art (no amulet) — reuse nexus_drevlar until Cut delivers
     Object.assign(PORTRAIT, { Drevlar: 'mystery', Pirate: 'mystery', Outlaw: 'mystery', Brannock: 'cline', Narrator: 'storyteller', Messenger: 'mystery', 'Silver Knight': 'mystery' });
@@ -1890,7 +1902,7 @@
     const tintTo = t => { const ST = S.R && S.R.stage; if (!ST || !ST.tint) return; ST.tintFrom = Object.assign({}, ST.tint); ST.tintTo = t; ST.tintK = 0; };
     const FIN_BAND = { A: { redY: 1480, totY: 1620, name: 'EASTMARCH' }, B: { redY: 780, totY: 920, name: 'WESTREACH' }, C: { redY: 90, totY: 280, name: 'PARADALE' } };   // v39.23 climb north
     const totems = (n, hp, atY) => { const h = Math.round(hp * (BOSS_DIFF[SAVE.diff] || 1)), y = atY != null ? atY : ((FIN_BAND[(S.R && S.R.fin && S.R.fin.stage) || 'A'] || FIN_BAND.A).totY); const out = [];
-      for (let i = 0; i < n; i++) out.push(storyUnit({ type: 'totem', team: 'red', x: LANE_X + (i - (n - 1) / 2) * 80, y: y + (i % 2) * 30, hp: h, speed: 0, radius: 20, label: 'Necro Totem ' + (i + 1) }));
+      for (let i = 0; i < n; i++) { const u = storyUnit({ type: 'totem', team: 'red', x: LANE_X + (i - (n - 1) / 2) * 80, y: y + (i % 2) * 30, hp: h, speed: 0, radius: 20, label: 'Necro Totem ' + (i + 1) }); u.noHeal = true; out.push(u); }
       return out; };
     const startMarch = (stg) => {
       const R = S.R, F = R.fin, band = FIN_BAND[stg], cr = state.cores.red;
@@ -2170,13 +2182,13 @@
     clearTimeout(barkT); barkT = setTimeout(() => { el.style.display = 'none'; }, 3800);
   };
   const CREDITS_HTML = `<div class="text-xs text-slate-200 space-y-2">
-    <p><b class="text-amber-300">${esc(window.RB_TITLE || 'Evermarch')}</b> \u00B7 design, code &amp; art direction: XstreamFlex</p>
+    <p><b class="text-amber-300">${esc(window.RB_TITLE || 'Paradale: Dark March')}</b> \u00B7 design, code &amp; art direction: XstreamFlex</p>
     <div><div class="text-[10px] font-black text-amber-300 uppercase">Character voices</div>
     <p>Voices synthesized with <b>Piper</b> (rhasspy/piper, piper-tts 1.8.0, GPL-3.0; used offline, not shipped).</p>
     <p>Voices synthesized with Piper using the <b>LibriTTS-R dataset (CC BY 4.0)</b>, Koizumi et al., derived from LibriVox / LibriTTS. Voice model en_US-libritts_r-medium (Ruphene, Vesper, Felix, Garrow, Farmer, Narrator, ???). <a class="underline text-sky-300" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">License</a></p>
     <p>en_US-joe-medium (Rufus): CC0 \u00B7 en_US-kristin-medium (Pip): public domain.</p>
     <p class="text-slate-400">Voice lines were rendered with pitch, tempo and echo filters (ffmpeg).</p></div>
-    <div><div class="text-[10px] font-black text-amber-300 uppercase">Art</div><p>Sprites, portraits and maps generated and edited for ${esc(window.RB_TITLE || 'Evermarch')}.</p></div></div>`;
+    <div><div class="text-[10px] font-black text-amber-300 uppercase">Art</div><p>Sprites, portraits and maps generated and edited for ${esc(window.RB_TITLE || 'Paradale: Dark March')}.</p></div></div>`;
   // ---- v33 CINEMATICS: the voiced Ch1 cutscenes (assets/cine/<key>.mp4, 720p H.264/AAC, streamed, not precached)
   // 'start' plays after tapping Start on the first attempt; 'end' plays after the first clear. Seen ones go to the gallery.
   const CINE = [
@@ -2275,19 +2287,24 @@
     S.curRegion = rk; const r = REGIONS[rk], col = regionColor(rk);
     let h = `<div class="bg-slate-900/90 rounded-xl border-2 p-2 text-left" style="border-color:${COLOR[col]}"><div class="flex justify-between items-center"><div class="font-black text-amber-200 text-sm">${r.name} <span class="text-[10px] text-slate-400">\u00B7 ${r.ruler}</span></div><div class="text-[10px] font-black uppercase" style="color:${COLOR[col]}">${col === 'lightgreen' ? 'FINAL BATTLE' : col}</div></div>`;
     if (r.skeleton) h += `<p class="text-[11px] text-sky-300 mt-1">Act 3 preview: placeholder missions (art, story and new mechanics coming).</p>`;
-    if (r.act && r.missions[0] && !won(M[r.missions[0]].needs)) h += `<p class="text-[11px] text-amber-300 mt-1">\u{1F512} Finish ${M[r.missions[0]].needs} to open Act ${r.act}.</p>`;
+    if (r.act && r.missions[0] && !won(M[r.missions[0]].needs) && !contentLocked(M[r.missions[0]])) h += `<p class="text-[11px] text-amber-300 mt-1">\u{1F512} Finish ${M[r.missions[0]].needs} to open Act ${r.act}.</p>`;
+    if ((r.act || 0) >= 3 && window.XflexPass && !XflexPass.isFull()) h += `<p class="text-[11px] text-amber-200 mt-1">\u{1F512} Act 3 and later are in the full version of Paradale: Dark March.</p>`;
+    if ((r.missions || []).some(id => contentLocked(M[id])) && !((r.act || 0) >= 3)) h += `<p class="text-[11px] text-amber-200 mt-1">\u{1F512} This chapter is in the full version of Paradale: Dark March.</p>`;
     if (r.soon) h += `<p class="text-[11px] text-slate-400 mt-1">Contact lost. This chapter arrives in a later update.</p>`;
     r.missions.forEach(id => {
-      const m = M[id], rec = SAVE.missions[id], open = missionOpen(id);
-      h += `<button data-mission="${id}" ${open ? '' : 'disabled'} class="w-full mt-1 flex items-center justify-between rounded-lg px-2 py-1.5 ${open ? 'bg-slate-800 active:scale-[0.98]' : 'bg-slate-800/40 opacity-50'}">
-        <span class="text-[11px] font-black text-slate-100 text-left">${id} \u00B7 ${esc(m.name)}<br><span class="text-[9px] font-bold text-slate-400">${m.type}</span></span>
+      const m = M[id], rec = SAVE.missions[id], open = missionOpen(id), pay = contentLocked(m);
+      h += `<button data-mission="${id}" data-pay="${pay ? '1' : '0'}" ${open || pay ? '' : 'disabled'} class="w-full mt-1 flex items-center justify-between rounded-lg px-2 py-1.5 ${open ? 'bg-slate-800 active:scale-[0.98]' : 'bg-slate-800/40 opacity-50'}">
+        <span class="text-[11px] font-black text-slate-100 text-left">${id} \u00B7 ${esc(m.name)}<br><span class="text-[9px] font-bold text-slate-400">${pay ? 'Full version' : m.type}</span></span>
         <span class="text-sm">${[0, 1, 2].map(i => rec && rec.starSet[i] ? '\u2B50' : '\u2606').join('')}${open ? '' : ' \u{1F512}'}</span></button>`;
     });
     if (r.cards.length) h += `<div class="mt-2 text-[10px] font-black text-slate-300 uppercase">Unlocks</div><div class="grid grid-cols-5 gap-1 mt-1">` + r.cards.map(([k, ic, nm]) => {
       const hidden = col === 'red'; return `<div class="rounded-lg bg-slate-800 border border-slate-600 p-1 text-center" title="${esc(nm)}"><div class="text-lg">${hidden ? '?' : ic}</div><div class="text-[8px] font-bold text-slate-300 leading-tight">${hidden ? '???' : esc(nm)}</div></div>`; }).join('') + `</div>`;
     h += `</div>`;
     $('st-region').innerHTML = h;
-    $('st-region').querySelectorAll('button[data-mission]').forEach(b => b.onclick = () => S.brief(b.dataset.mission));
+    $('st-region').querySelectorAll('button[data-mission]').forEach(b => b.onclick = () => {
+      if (b.dataset.pay === '1') { if (window.promptFullVersion) promptFullVersion('Act 3 and later, plus the rest of the realm, are in the full version.'); return; }
+      S.brief(b.dataset.mission);
+    });
   };
   S.brief = async function (id) {
     const m = M[id], rec = SAVE.missions[id]; briefM = m; gladeAfter = false;
@@ -2375,11 +2392,15 @@
       ${r.win ? m.stars.map((s, i) => `<p class="text-xs ${r.stars[i] ? 'text-amber-200' : 'text-slate-500'}">${r.stars[i] ? '\u2B50' : '\u2606'} ${esc(s)}</p>`).join('') : ''}
       ${S.vhNew ? `<p class="text-center text-[11px] font-black text-rose-300">\u{1F480} VERY HARD unlocked for Act ${S.vhNew}!</p>` : ''}<p class="text-center text-sm font-black mt-2"><span class="text-amber-300">+${r.gold}g</span>${S.lastRes ? ` \u00B7 <span class="text-lime-300">+${S.lastRes[1]} ${S.lastRes[0]}</span>` : ''} \u00B7 <span class="text-sky-300">+${r.xp} XP</span></p>
       ${r.win && m.unlock ? `<p class="text-center text-[11px] text-emerald-300 mt-1">${r.firstClear ? 'Unlocked: ' + m.unlock.map(u => (REGIONS[m.region].cards.find(c => c[0] === u) || [0, 0, u.replace('bonus:worker_east', '+1 starting worker in Eastmarch').replace('region:eastmarch', 'Eastmarch is free!')])[2]).join(', ') : ''}</p>` : ''}
-      ${r.win && RECAP[r.id] ? `<div class="mt-2 border-t border-slate-700 pt-2"><div class="text-[10px] font-black text-amber-300 uppercase">Story so far</div><p class="text-xs text-slate-200 italic">${esc(RECAP[r.id])}</p>${HERO_RECAP[r.id] ? `<p class="text-xs text-emerald-300 mt-1">${esc(HERO_RECAP[r.id])}</p>` : ''}</div>` : ''}`;
-    const k = await showPanel(r.win ? 'Victory!' : 'Defeat', html + (window.matchStatsHtml ? '<div class="mt-2 flex justify-center">' + matchStatsHtml() + '</div>' : ''), [['Retry', 'retry']].concat(won('M07') ? [['\u{1FA99} Shop', 'shop']] : []).concat([['Continue', 'map']]));
+      ${r.win && RECAP[r.id] ? `<div class="mt-2 border-t border-slate-700 pt-2"><div class="text-[10px] font-black text-amber-300 uppercase">Story so far</div><p class="text-xs text-slate-200 italic">${esc(RECAP[r.id])}</p>${HERO_RECAP[r.id] ? `<p class="text-xs text-emerald-300 mt-1">${esc(HERO_RECAP[r.id])}</p>` : ''}</div>` : ''}
+      ${r.win && m.final && m.act === 2 && window.XflexPass && !XflexPass.isFull() ? `<p class="text-center text-sm text-amber-200 mt-3">Westreach is free \u2014 you\u2019ve reached the end of the free story. Sign in with Xstream Flex to continue into Act 3 and beyond.</p>` : ''}`;
+    const btns = [['Retry', 'retry']].concat(won('M07') ? [['\u{1FA99} Shop', 'shop']] : []).concat(r.win && m.final && m.act === 2 && window.XflexPass && !XflexPass.isFull() ? [['Get the full version', 'full']] : []).concat([['Continue', 'map']]);
+    const k = await showPanel(r.win ? 'Victory!' : 'Defeat', html + (window.matchStatsHtml ? '<div class="mt-2 flex justify-center">' + matchStatsHtml() + '</div>' : ''), btns);
     S.quit(); state.started = false; initGame();
     if (r.win || k !== 'retry') S.ckpt = null;   // v39.18 M25 checkpoint only survives a Retry after a loss
-    if (k === 'retry') S.start(r.id); else { S.openMap(); if (k === 'shop') openTreasury(); }
+    if (k === 'retry') S.start(r.id);
+    else if (k === 'full') { S.openMap(); if (window.promptFullVersion) promptFullVersion('The free story ends after Act 2. Sign in with Xstream Flex to unlock Acts 3\u20135, more skirmish options, and multiplayer.'); }
+    else { S.openMap(); if (k === 'shop') openTreasury(); }
   }
   S.renderHud = function () {
     const R = S.R, m = S.m, el = $('story-hud'); if (!R || !el) return;

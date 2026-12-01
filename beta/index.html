@@ -19,7 +19,7 @@
     window.XflexPass = {
       clientId: 'paradale',
       issuer: 'https://login.xstreamflex.com',
-      paid: false,
+      paid: (function () { try { return localStorage.getItem('paradale.entitled') === '1'; } catch (e) { return false; } })(),
       user: null,
       isBeta: function () { try { return /\/beta(\/|$)/.test(location.pathname); } catch (e) { return false; } },
       isFull: function () {
@@ -4665,8 +4665,10 @@
           + '<h3 class="text-lg font-black text-amber-300 uppercase mb-2">Get the full version</h3>'
           + '<p id="xflex-full-why" class="text-slate-200 text-sm mb-2"></p>'
           + '<p class="text-slate-400 text-[11px] mb-3">The free version includes the prologue through the end of Act 2, a basic skirmish, and no multiplayer. Sign in with Xstream Flex after you unlock the full game.</p>'
-          + '<button id="xflex-full-login" class="w-full py-3 rounded-xl bg-amber-500 text-slate-950 font-black text-xs uppercase mb-2">Sign in with Xstream Flex</button>'
-          + '<button id="xflex-full-close" class="w-full py-3 rounded-xl bg-slate-700 text-slate-100 font-black text-xs uppercase">Not now</button></div>';
+          + '<a id="xflex-full-buy" href="https://buy.stripe.com/4gMcN6b4labkbJJfjdfnO08" class="block w-full py-3 rounded-xl bg-amber-500 text-slate-950 font-black text-xs uppercase mb-2 no-underline">Buy full version — $9.99</a>'
+          + '<p class="text-slate-400 text-[10px] mb-3">Use the same email as your Xstream Flex account. Purchases are attached to that email.</p>'
+          + '<button id="xflex-full-login" class="w-full py-3 rounded-xl bg-slate-700 text-slate-100 font-black text-xs uppercase mb-2">Sign in with Xstream Flex</button>'
+          + '<button id="xflex-full-close" class="w-full py-3 rounded-xl bg-slate-800 text-slate-100 font-black text-xs uppercase">Not now</button></div>';
         (document.getElementById('game-app') || document.body).appendChild(m);
         m.querySelector('#xflex-full-close').onclick = () => m.classList.add('hidden');
         m.querySelector('#xflex-full-login').onclick = () => { if (window.XflexAuth) XflexAuth.login(); };
@@ -4718,10 +4720,29 @@
         buttonText: 'Sign in with Xstream Flex',
         onReady: function (user) {
           XflexPass.user = user || null;
-          XflexPass.paid = !!(user && XflexAuth.hasPaid('paradale'));
+          try {
+            if (user && XflexAuth.hasPaid('paradale')) {
+              XflexPass.paid = true;
+              localStorage.setItem('paradale.entitled', '1');
+            } else if (user) {
+              XflexPass.paid = false;
+              localStorage.setItem('paradale.entitled', '0');
+            } else if (localStorage.getItem('paradale.entitled') === '1') {
+              // xauth did not return a session; keep last known paid access
+              XflexPass.paid = true;
+            } else {
+              XflexPass.paid = false;
+            }
+          } catch (e) {
+            XflexPass.paid = !!(user && XflexAuth && XflexAuth.hasPaid('paradale'));
+          }
           if (window.refreshXflexUI) refreshXflexUI();
         },
-        onError: function (e) { console.warn('XflexAuth', e); if (window.refreshXflexUI) refreshXflexUI(); }
+        onError: function (e) {
+          console.warn('XflexAuth', e);
+          try { if (localStorage.getItem('paradale.entitled') === '1') XflexPass.paid = true; } catch (err) {}
+          if (window.refreshXflexUI) refreshXflexUI();
+        }
       });
     })();
     (function () {
